@@ -33,25 +33,17 @@ def check_capture_channels(browser):
     constructor = re.search(r"node = (new AudioWorkletNode\(context, 'pcm'[\s\S]*?\));", app)
     assert constructor, 'Capture worklet constructor not found'
     root_url = 'http://127.0.0.1:8791/__audio_fixture/'
-    worklet = (ROOT / 'static/pcm-worklet.js').read_text(encoding='utf-8')
     page = browser.new_page()
     try:
-        def route_fixture(route):
-            if route.request.url == root_url:
-                route.fulfill(content_type='text/html', body='<!doctype html><title>Audio fixture</title>')
-            elif route.request.url == root_url + 'pcm-worklet.js':
-                route.fulfill(content_type='application/javascript', body=worklet)
-            else:
-                route.abort()
-
-        page.route('**/*', route_fixture)
+        page.route(root_url, lambda route: route.fulfill(
+            content_type='text/html', body='<!doctype html><title>Audio fixture</title>'))
         page.goto(root_url)
         rows = page.evaluate('''async expression => {
           const results = [];
           const createNode = new Function('context', 'return ' + expression);
           for (const channels of [[0.5], [0.5, 0], [0, 0.5], [0.5, 0.5]]) {
             const context = new OfflineAudioContext(1, 3200, 16000);
-            await context.audioWorklet.addModule('pcm-worklet.js');
+            await context.audioWorklet.addModule('/static/pcm-worklet.js');
             const node = createNode(context);
             const source = context.createBufferSource();
             source.buffer = context.createBuffer(channels.length, 3200, 16000);
@@ -137,6 +129,7 @@ def main():
                 f'--use-file-for-fake-audio-capture={fixture}'])
             report['browser'] = browser.version
             report['capture_channels'] = check_capture_channels(browser)
+            print('Capture channels:', json.dumps(report['capture_channels']), flush=True)
             for path in ('/', '/capture-local.html'):
                 engine.fail_next = True
                 context = browser.new_context(permissions=['microphone'],
