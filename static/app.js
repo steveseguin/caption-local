@@ -225,7 +225,10 @@ $('start').onclick = async () => {
     if (context.sampleRate !== 16000) throw new Error('This browser cannot capture at 16 kHz. Try Chrome or Edge.');
     await context.audioWorklet.addModule(new URL('pcm-worklet.js', captureAssetBase));
     source = context.createMediaStreamSource(stream);
-    node = new AudioWorkletNode(context, 'pcm');
+    // channelCount on getUserMedia is a preference; stereo devices may ignore it.
+    node = new AudioWorkletNode(context, 'pcm', {
+      channelCount:1, channelCountMode:'explicit', channelInterpretation:'speakers'
+    });
     node.port.onmessage = event => { if (event.data === 'stopped') stopAck?.(); else frame(event.data); };
     source.connect(node); node.connect(context.destination);
     running = true; starting = false; controls(); $('status').textContent = 'Listening';

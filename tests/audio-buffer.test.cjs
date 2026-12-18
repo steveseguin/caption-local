@@ -50,3 +50,16 @@ test('worklet stop flushes the partial frame exactly once and stops processing',
   const p=new Processor(); p.process([[voice(128)]]); p.port.onmessage({data:'stop'});
   assert.equal(sent[0].length,128); assert.equal(sent[1],'stopped'); assert.equal(p.process([[voice(128)]]),false);
 });
+
+test('capture worklet input downmixes stereo instead of dropping the right channel', () => {
+  const app = fs.readFileSync('static/app.js','utf8');
+  const factory = app.match(/node = (new AudioWorkletNode\(context, 'pcm'[\s\S]*?\));/);
+  assert.ok(factory);
+  let options;
+  vm.runInNewContext(factory[1], {context:{}, AudioWorkletNode: class {
+    constructor(_context, _name, nodeOptions) { options = nodeOptions; }
+  }});
+  assert.equal(options?.channelCount, 1);
+  assert.equal(options.channelCountMode, 'explicit');
+  assert.equal(options.channelInterpretation, 'speakers');
+});
