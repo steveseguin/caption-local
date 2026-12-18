@@ -5,6 +5,7 @@ No real model, physical recording or external caption relay is used.
 """
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -23,6 +24,59 @@ from service_test_support import require_free_port
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from server import create_app
+
+
+
+def check_capture_channels(browser):
+    """Render the actual capture worklet with mono and synthetic stereo sources."""
+    app = (ROOT / 'static/app.js').read_text(encoding='utf-8')
+    constructor = re.search(r"node = (new AudioWorkletNode\(context, 'pcm'[\s\S]*?\));", app)
+    assert constructor, 'Capture worklet constructor not found'
+    root_url = 'http://127.0.0.1:8791/__audio_fixture/'
+    worklet = (ROOT / 'static/pcm-worklet.js').read_text(encoding='utf-8')
+    page = browser.new_page()
+    try:
+        def route_fixture(route):
+            if route.request.url == root_url:
+                route.fulfill(content_type='text/html', body='<!doctype html><title>Audio fixture</title>')
+            elif route.request.url == root_url + 'pcm-worklet.js':
+                route.fulfill(content_type='application/javascript', body=worklet)
+            else:
+                route.abort()
+
+        page.route('**/*', route_fixture)
+        page.goto(root_url)
+        rows = page.evaluate('''async expression => {
+          const results = [];
+          const createNode = new Function('context', 'return ' + expression);
+          for (const channels of [[0.5], [0.5, 0], [0, 0.5], [0.5, 0.5]]) {
+            const context = new OfflineAudioContext(1, 3200, 16000);
+            await context.audioWorklet.addModule('pcm-worklet.js');
+            const node = createNode(context);
+            const source = context.createBufferSource();
+            source.buffer = context.createBuffer(channels.length, 3200, 16000);
+            channels.forEach((value, index) => source.buffer.getChannelData(index).fill(value));
+            source.connect(node);
+            node.connect(context.destination);
+            const samples = new Promise((resolve, reject) => {
+              const timeout = setTimeout(() => reject(new Error('No PCM frame')), 3000);
+              node.port.onmessage = ({data}) => {
+                clearTimeout(timeout);
+                resolve(Array.from(data.slice(128, 1024)));
+              };
+            });
+            source.start();
+            const [frame] = await Promise.all([samples, context.startRendering()]);
+            results.push({channels, min: Math.min(...frame), max: Math.max(...frame), samples: frame.length});
+          }
+          return results;
+        }''', constructor.group(1))
+        for row, expected in zip(rows, [.5, .25, .25, .5], strict=True):
+            assert row['samples'] == 896, row
+            assert abs(row['min'] - expected) < 1e-6 and abs(row['max'] - expected) < 1e-6, row
+        return rows
+    finally:
+        page.close()
 
 
 def main():
@@ -82,6 +136,7 @@ def main():
                 '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
                 f'--use-file-for-fake-audio-capture={fixture}'])
             report['browser'] = browser.version
+            report['capture_channels'] = check_capture_channels(browser)
             for path in ('/', '/capture-local.html'):
                 engine.fail_next = True
                 context = browser.new_context(permissions=['microphone'],
