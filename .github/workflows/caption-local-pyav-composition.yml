@@ -1,0 +1,44 @@
+name: Caption Local corrected pin composition
+on:
+  push:
+    branches: ['dot/proof-pyav-1811-cpu-1220']
+    paths: ['.github/workflows/caption-local-pyav-composition.yml']
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - draft: 2
+            sha: '7933489a3f44fdbbd6bc18ff6b6203b4d26cdd30'
+          - draft: 6
+            sha: '488b816f7a6b8071033afa5babbd153b16915148'
+    steps:
+      - name: Compose exact pin with capturer draft and rerun tests
+        env:
+          DRAFT: ${{ matrix.draft }}
+          HEAD_SHA: ${{ matrix.sha }}
+          PIN_SHA: '7ad59f46226fefd79fb760ff7ffd3e41b815f7c0'
+          BASE_SHA: '7d759fe1eae100ccdb5de0eea82438c941b26582'
+        run: |
+          set -euo pipefail
+          git init -q
+          git remote add origin https://github.com/steveseguin/caption-local.git
+          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA" "$PIN_SHA"
+          test "$(git merge-base "$HEAD_SHA" "$PIN_SHA")" = "$BASE_SHA"
+          git checkout --detach "$HEAD_SHA"
+          git diff --binary "$BASE_SHA" "$PIN_SHA" -- requirements.txt requirements-linux.lock | git apply --index
+          for f in requirements.txt requirements-linux.lock; do
+            test "$(git hash-object "$f")" = "$(git rev-parse "$PIN_SHA:$f")"
+          done
+          python3.12 -m venv /tmp/caption-local-verify
+          source /tmp/caption-local-verify/bin/activate
+          python -m pip install -r requirements.txt pytest==9.1.1 httpx==0.28.1
+          python -c "import av; assert av.__version__ == '18.1.1'"
+          python -m pytest -q
+          node --test tests/*.test.cjs
+          echo "CAPTION_LOCAL_COMPOSITION_OK draft=$DRAFT exact_head=$HEAD_SHA pin=$PIN_SHA"
