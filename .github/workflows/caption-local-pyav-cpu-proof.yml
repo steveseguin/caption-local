@@ -1,0 +1,72 @@
+name: Caption Local PyAV CPU proof
+on:
+  push:
+    branches: ['dot/proof-pyav-1811-cpu-1220']
+    paths: ['.github/workflows/caption-local-pyav-cpu-proof.yml']
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30afa803
+        with:
+          ref: '7ad59f46226fefd79fb760ff7ffd3e41b815f7c0'
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install the exact Linux lock
+        run: python -m pip install -r requirements-linux.lock
+      - name: Pin the public fixture and weights, then run real CPU inference on loopback
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          HF_HUB_DISABLE_XET: '1'
+        run: |
+          test "$(git rev-parse HEAD)" = "7ad59f46226fefd79fb760ff7ffd3e41b815f7c0"
+          python - <<'PY'
+          import av, importlib.metadata as md, os, pathlib, subprocess, sys, time, urllib.request
+          from huggingface_hub import snapshot_download
+          assert av.__version__ == "18.1.1"
+          assert md.version("faster-whisper") == "1.2.1"
+          print("VERSIONS", av.__version__, md.version("faster-whisper"), flush=True)
+          sample = pathlib.Path("samples/jfk.wav")
+          sample.parent.mkdir(exist_ok=True)
+          urllib.request.urlretrieve("https://raw.githubusercontent.com/ggml-org/whisper.cpp/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav", sample)
+          revision = "536b0662742c02347bc0e980a01041f333bce120"
+          model = snapshot_download(repo_id="Systran/faster-whisper-small", revision=revision,
+                                    allow_patterns=["config.json","model.bin","tokenizer.json","vocabulary.txt"])
+          assert pathlib.Path(model).name == revision
+          child_env = dict(os.environ, HF_HUB_OFFLINE="1")
+          url = "http://127.0.0.1:48765"
+          with open("caption-local-proof.log", "w+") as log:
+              proc = subprocess.Popen([sys.executable, "server.py", "--model", model, "--device", "cpu",
+                                       "--offline", "--port", "48765"], stdout=log, stderr=log, env=child_env)
+              try:
+                  for t in range(120):
+                      if proc.poll() is not None:
+                          raise RuntimeError("Server exited before readiness")
+                      try:
+                          import json
+                          with urllib.request.urlopen(url+"/health", timeout=2) as res:
+                              if json.load(res).get("ready"):
+                                  break
+                      except OSError:
+                          pass
+                      time.sleep(1)
+                  else:
+                      raise TimeoutError("Server not ready")
+                  subprocess.run([sys.executable, "scripts/smoke_api.py", "--url", url],
+                                 env=child_env, check=True, timeout=180)
+                  print("CAPTION_LOCAL_REAL_CPU_INFERENCE_OK", flush=True)
+              finally:
+                  proc.terminate()
+                  try:
+                      proc.wait(timeout=10)
+                  except subprocess.TimeoutExpired:
+                      proc.kill()
+                      proc.wait()
+                  log.seek(0)
+                  print(log.read())
+          PY
