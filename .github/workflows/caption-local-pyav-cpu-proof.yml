@@ -1,4 +1,4 @@
-name: Caption Local PyAV CPU proof
+name: Caption Local PyAV 18.1.1 CPU inference proof
 on:
   push:
     branches: ['dot/proof-pyav-1811-cpu-1220']
