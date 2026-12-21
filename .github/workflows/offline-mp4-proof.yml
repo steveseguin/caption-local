@@ -2,6 +2,7 @@ name: Offline MP4 to text CPU proof
 on:
   push:
     branches: [dot/offline-mp4-cpu-proof]
+    paths: [scripts/transcribe_file.py, scripts/check_transcribe_file_proof.py]
 permissions:
   contents: read
 jobs:
