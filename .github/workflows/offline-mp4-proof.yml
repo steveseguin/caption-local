@@ -1,0 +1,40 @@
+name: Offline MP4 to text CPU proof
+on:
+  push:
+    branches: [dot/offline-mp4-cpu-proof]
+permissions:
+  contents: read
+jobs:
+  mp4-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_XET: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt 'ctranslate2==4.8.2'
+      - name: Stage public model and synthetic media
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          from pathlib import Path
+          from urllib.request import urlretrieve
+          rev = "536b0662742c02347bc0e980a01041f333bce120"
+          model = Path(snapshot_download("Systran/faster-whisper-small", revision=rev,
+              allow_patterns=["config.json","model.bin","tokenizer.json","vocabulary.txt"]))
+          assert model.name == rev
+          Path("model-path.txt").write_text(str(model))
+          urlretrieve("https://raw.githubusercontent.com/ggml-org/whisper.cpp/c331e9ca30b539cb5104150cabd654b6d6cd011c/samples/jfk.wav", "control.wav")
+          PY
+          ffmpeg -v error -y -f lavfi -i color=c=black:s=160x90:r=10 -i control.wav -map 0:v -map 1:a -af 'adelay=4500:all=1,pan=stereo|c0=0*c0|c1=c0' -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest right-tail.mp4
+          ffmpeg -v error -y -f lavfi -i color=c=black:s=160x90:r=10 -f lavfi -i anullsrc=r=16000:cl=stereo -t 5 -c:v libx264 -pix_fmt yuv420p -c:a aac silent.mp4
+          ffmpeg -v error -y -f lavfi -i color=c=black:s=160x90:r=10 -t 1 -c:v libx264 -pix_fmt yuv420p no-audio.mp4
+      - name: Run inference without any network interfaces
+        run: |
+          sudo -n unshare --net -- env HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 "$(command -v python)" scripts/proof_offline_mp4.py
