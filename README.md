@@ -19,6 +19,26 @@ delivery, hardware choices and what the capture page looks like.
 [Private relay setup](https://github.com/steveseguin/captionninja/blob/master/relay/README.md) ·
 [All guides and help](docs/README.md)
 
+## Transcribe a prerecorded file locally
+
+For a short recording, the optional native Python command writes plain text without
+opening a browser, running a server, or using a virtual audio cable. Use the Python
+environment from the [native setup](docs/GETTING-STARTED.md). The command needs the
+path to a **local faster-whisper model folder**, not the model name. Point to the
+cached snapshot directory containing `config.json`, `model.bin`, `tokenizer.json`,
+and `vocabulary.txt`. You only need the network to install dependencies and prepare
+the model, not to transcribe.
+
+```sh
+.venv/bin/python scripts/transcribe_file.py "clip.mp4" --model "/path/to/model/snapshot" > transcript.txt
+```
+
+In Windows PowerShell, use `& .\.venv\Scripts\python.exe` in place of `.venv/bin/python`.
+Use `--language en` to skip automatic language detection for English. Without output
+redirection, text is printed in your terminal. It uses the first audio track of an
+MP4 or WAV and rejects more than 15 minutes of decoded audio. Use only local files
+you trust. This is a transcript, not timed subtitles or a new live caption source.
+
 ## What to expect
 
 - **Transcription:** captions in the language being spoken.
