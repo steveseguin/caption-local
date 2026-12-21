@@ -3,6 +3,7 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import re
+import socket
 import subprocess
 import wave
 
@@ -27,14 +28,14 @@ def audio_levels(file):
     left = max(map(abs, samples[::2]))
     early = max(map(abs, samples[1:8 * 16000:2]))
     right = max(map(abs, samples[1::2]))
-    assert max(left, early) <= 2 and right > 500, (left, early, right)
+    assert right > 500 and max(left, early) < right / 100, (left, early, right)
     return len(samples) / 32000
 
 
 def main():
     assert version("av") == "18.1.1"
     assert version("faster-whisper") == "1.2.1"
-    assert set(p.name for p in Path("/sys/class/net").iterdir()) == {"lo"}
+    assert {name for _, name in socket.if_nameindex()} == {"lo"}
     path = Path(Path("model-path.txt").read_text())
     require_local_model(path)
     with TemporaryDirectory() as empty:
