@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -15,7 +16,8 @@ def text(result):
     return " ".join(re.findall(r"[a-z]+", result.stdout.lower()))
 
 wav = text(invoke("control.wav"))
-mp4 = text(invoke("right-tail.mp4"))
+shutil.copyfile("right-tail.mp4", "conférence.mp4")
+mp4 = text(invoke("conférence.mp4"))
 assert mp4 == wav and mp4.count("ask what you can do for your country") == 1, (wav, mp4)
 assert text(invoke("silent.mp4")) == ""
 no_audio = invoke("no-audio.mp4")

@@ -17,7 +17,7 @@ def read_audio(path):
     # missing/incorrect metadata, and only the first audio track is used.
     pcm = np.empty(MAX_SECONDS * SAMPLE_RATE, dtype=np.float32)
     written = 0
-    with av.open(str(path), format={".mp4": "mov", ".wav": "wav"}[path.suffix.lower()]) as source:
+    with path.open("rb") as media, av.open(media, format={".mp4": "mov", ".wav": "wav"}[path.suffix.lower()]) as source:
         if not source.streams.audio:
             raise ValueError("The file has no audio track.")
         resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
@@ -68,6 +68,7 @@ def main(argv=None):
         print(f"Could not transcribe: {exc}", file=sys.stderr)
         return 1
     if transcript:
+        sys.stdout.reconfigure(encoding="utf-8")
         print(transcript)
     return 0
 
