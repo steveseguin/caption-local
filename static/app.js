@@ -233,7 +233,14 @@ $('start').onclick = async () => {
     context.onstatechange = () => {
       if (running && context?.state === 'suspended') { fail('Audio capture was suspended by the browser. Finishing captured speech.'); stop(); }
     };
-    if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen').catch(() => null);
+    if (navigator.wakeLock) {
+      const captureContext = context;
+      const lock = await navigator.wakeLock.request('screen').catch(() => null);
+      // Stop and another Start can both finish while this request is pending.
+      // Never let an old capture overwrite or retain the current screen lock.
+      if (running && context === captureContext) wakeLock = lock;
+      else if (lock) await lock.release().catch(() => {});
+    }
   } catch (error) { fail(error.message); starting = false; await stop(); controls(); }
 };
 $('download').onclick = () => {
