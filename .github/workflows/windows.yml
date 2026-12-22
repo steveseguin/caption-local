@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Capture lifecycle tests
+        run: node --test tests/capture-lifecycle.test.cjs
       - run: python -m pip install -r requirements.txt pytest==9.1.1 httpx==0.28.1
       - run: python -m pytest -q
       - run: node --test tests/audio-buffer.test.cjs tests/local-connection.test.cjs tests/relay-config.test.cjs tests/relay-publisher.test.cjs tests/wake-lock.test.cjs

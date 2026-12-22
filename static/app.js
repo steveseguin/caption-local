@@ -21,6 +21,7 @@ $('auth').onsubmit = event => {
   $('accessToken').value = ''; health();
 };
 let stream, context, node, source, publisher, wakeLock;
+let captureSerial = 0;
 let running = false, starting = false, stopping = false, processing = false, failed = false;
 let ready = false, supportedModes = [], multilingual = false, buffer = new CaptureBuffer();
 let pending = null, transcript = [], stopPromise = null, stopAck = null;
@@ -194,6 +195,11 @@ async function stop() {
         });
       }
     } finally {
+      // The worklet has acknowledged its final frame (or timed out). Old
+      // queued messages and device events must not affect a later capture.
+      captureSerial++;
+      if (node) node.port.onmessage = null;
+      if (context) context.onstatechange = null;
       stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
       source?.disconnect(); node?.disconnect();
       if (context && context.state !== 'closed') await context.close().catch(() => {});
@@ -215,7 +221,8 @@ $('discard').onclick = async () => {
   if (!failed) $('status').textContent = 'Stopped · pending audio discarded';
 };
 $('start').onclick = async () => {
-  if (starting || running || processing || failed) return;
+  if (starting || running || stopping || stopPromise || processing || failed) return;
+  const serial = ++captureSerial;
   starting = true; controls(); fail('');
   activeLanguage = $('language').value.trim().toLowerCase() || 'en';
   activeMode = $('mode').value; activeRelayOutput = $('relayOutput').value;
@@ -234,12 +241,18 @@ $('start').onclick = async () => {
     await context.audioWorklet.addModule(new URL('pcm-worklet.js', captureAssetBase));
     source = context.createMediaStreamSource(stream);
     node = new AudioWorkletNode(context, 'pcm');
-    node.port.onmessage = event => { if (event.data === 'stopped') stopAck?.(); else frame(event.data); };
+    node.port.onmessage = event => {
+      if (serial !== captureSerial) return;
+      if (event.data === 'stopped') stopAck?.(); else frame(event.data);
+    };
     source.connect(node); node.connect(context.destination);
     running = true; starting = false; controls(); $('status').textContent = 'Listening';
-    stream.getTracks().forEach(track => { track.onended = () => { fail('Microphone disconnected. Finishing captured speech.'); stop(); }; });
+    stream.getTracks().forEach(track => { track.onended = () => {
+      if (serial !== captureSerial || !running) return;
+      fail('Microphone disconnected. Finishing captured speech.'); stop();
+    }; });
     context.onstatechange = () => {
-      if (running && context?.state === 'suspended') { fail('Audio capture was suspended by the browser. Finishing captured speech.'); stop(); }
+      if (serial === captureSerial && running && context?.state === 'suspended') { fail('Audio capture was suspended by the browser. Finishing captured speech.'); stop(); }
     };
     if (navigator.wakeLock) {
       const captureContext = context;

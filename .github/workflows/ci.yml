@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      - name: Capture lifecycle tests
+        run: node --test tests/capture-lifecycle.test.cjs
       - name: Install test dependencies
         run: python -m pip install -r requirements-linux.lock pytest==9.1.1
       - name: Protocol, scheduling and recovery tests
