@@ -49,12 +49,20 @@ async function devices() {
   list.filter(d => d.kind === 'audioinput').forEach((d, i) => $('microphone').add(new Option(d.label || `Microphone ${i+1}`, d.deviceId)));
   if ([...$('microphone').options].some(o => o.value === selected)) $('microphone').value = selected;
 }
+let relaySetupError = null;
+function relaySetupFailed(message) {
+  publisher?.disconnect(); publisher = null;
+  $('share').checked = false; $('editorLink').hidden = true;
+  $('relay').textContent = 'Sharing off'; relaySetupError = message; fail(message); controls();
+}
 function configureRelay() {
+  if (relaySetupError !== null && $('error').textContent === relaySetupError) fail('');
+  relaySetupError = null;
   publisher?.disconnect(); publisher = null; $('editorLink').hidden = true;
   if (!$('share').checked) { $('relay').textContent = 'Sharing off'; controls(); return; }
   const room = $('room').value.trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(room)) {
-    $('share').checked = false; fail('Enter the editor source room before enabling sharing.'); return;
+    relaySetupFailed('Enter the editor source room before enabling sharing.'); return;
   }
   let destination;
   try {
@@ -79,10 +87,10 @@ function configureRelay() {
     onError: message => fail('Caption relay: ' + message),
     onStats: stats => { $('relay').textContent = `Relay: ${stats.state}; queued ${stats.queueLength}; dropped ${stats.droppedCount}`; }
     });
+    publisher.connect();
   } catch (error) {
-    $('share').checked = false; $('relay').textContent = 'Sharing off'; fail(error.message); controls(); return;
+    relaySetupFailed(error.message); return;
   }
-  publisher.connect();
   const direct = $('relayTarget')?.value === 'overlay';
   $('editorLink').href = destination;
   $('editorLink').textContent = direct ? 'Open direct caption overlay' : 'Open caption editor';
@@ -233,7 +241,14 @@ $('start').onclick = async () => {
     context.onstatechange = () => {
       if (running && context?.state === 'suspended') { fail('Audio capture was suspended by the browser. Finishing captured speech.'); stop(); }
     };
-    if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen').catch(() => null);
+    if (navigator.wakeLock) {
+      const captureContext = context;
+      const lock = await navigator.wakeLock.request('screen').catch(() => null);
+      // Stop and another Start can both finish while this request is pending.
+      // Never let an old capture overwrite or retain the current screen lock.
+      if (running && context === captureContext) wakeLock = lock;
+      else if (lock) await lock.release().catch(() => {});
+    }
   } catch (error) { fail(error.message); starting = false; await stop(); controls(); }
 };
 $('download').onclick = () => {
