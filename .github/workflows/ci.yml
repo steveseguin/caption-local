@@ -1,8 +1,7 @@
 name: CI
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+    branches: [dot/verify-caption-local-seven-draft-composition]
 permissions:
   contents: read
 jobs:
@@ -13,6 +12,45 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Verify exact eight-draft composition in disposable checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git fetch --no-tags --depth=1 --filter=blob:none origin 7d759fe1eae100ccdb5de0eea82438c941b26582 63f18ae3c0924ab3e5abb4378a01139f49cd6203 7ad59f46226fefd79fb760ff7ffd3e41b815f7c0 dc8217beb0c9469c692170577b61a5fd9b2b3eae 488b816f7a6b8071033afa5babbd153b16915148 d230e9424841b71e2a6c591843ce748b5668e28f c3473a7925415b0e7c0e5b5d0ddbcbb1bfb9d487 bbc7da44079c3b34c71ed5b2270a180a2c0d2344 82de1dd38d6bb9502066d756cfca65bfdefdbb08 4f8f2a4e98cd231ce045be5671245cd93423e0d1
+          # Prior composition receipt already verified every individual patch; recheck the exact unchanged paths now.
+          test "$(git rev-parse HEAD:requirements-linux.lock)" = "$(git rev-parse 7ad59f46226fefd79fb760ff7ffd3e41b815f7c0:requirements-linux.lock)"
+          test "$(git rev-parse HEAD:requirements.txt)" = "$(git rev-parse 7ad59f46226fefd79fb760ff7ffd3e41b815f7c0:requirements.txt)"
+          test "$(git rev-parse HEAD:static/private-relay-client.js)" = "$(git rev-parse dc8217beb0c9469c692170577b61a5fd9b2b3eae:static/private-relay-client.js)"
+          test "$(git rev-parse HEAD:tests/private-relay-rate.test.cjs)" = "$(git rev-parse dc8217beb0c9469c692170577b61a5fd9b2b3eae:tests/private-relay-rate.test.cjs)"
+          test "$(git rev-parse HEAD:scripts/browser_discard.py)" = "$(git rev-parse 488b816f7a6b8071033afa5babbd153b16915148:scripts/browser_discard.py)"
+          test "$(git rev-parse HEAD:tests/audio-buffer.test.cjs)" = "$(git rev-parse 488b816f7a6b8071033afa5babbd153b16915148:tests/audio-buffer.test.cjs)"
+          test "$(git rev-parse HEAD:tests/wake-lock.test.cjs)" = "$(git rev-parse d230e9424841b71e2a6c591843ce748b5668e28f:tests/wake-lock.test.cjs)"
+          test "$(git rev-parse HEAD:tests/relay-config.test.cjs)" = "$(git rev-parse c3473a7925415b0e7c0e5b5d0ddbcbb1bfb9d487:tests/relay-config.test.cjs)"
+          test "$(git rev-parse HEAD:tests/capture-lifecycle.test.cjs)" = "$(git rev-parse bbc7da44079c3b34c71ed5b2270a180a2c0d2344:tests/capture-lifecycle.test.cjs)"
+          test "$(git rev-parse HEAD:tests/local-connection.test.cjs)" = "$(git rev-parse 82de1dd38d6bb9502066d756cfca65bfdefdbb08:tests/local-connection.test.cjs)"
+          test "$(git rev-parse HEAD:tests/capture-cleanup.test.cjs)" = "$(git rev-parse 4f8f2a4e98cd231ce045be5671245cd93423e0d1:tests/capture-cleanup.test.cjs)"
+          echo 'Eleven disjoint source/test/dependency paths match their exact PR blobs.'
+          test "$(git rev-parse HEAD:static/app.js)" = "$(git rev-parse 63f18ae3c0924ab3e5abb4378a01139f49cd6203:static/app.js)"
+          tmp=$(mktemp -d)
+          git cat-file blob 63f18ae3c0924ab3e5abb4378a01139f49cd6203:static/app.js > "$tmp/previous"
+          git cat-file blob 7d759fe1eae100ccdb5de0eea82438c941b26582:static/app.js > "$tmp/base"
+          git cat-file blob 4f8f2a4e98cd231ce045be5671245cd93423e0d1:static/app.js > "$tmp/new"
+          git merge-file -p "$tmp/previous" "$tmp/base" "$tmp/new" > "$tmp/combined"
+          cp "$tmp/combined" static/app.js
+          echo "Composed app.js blob: $(git hash-object --no-filters static/app.js)"
+          git diff --no-index "$tmp/previous" "$tmp/combined" > "$tmp/composed.diff" || test $? -eq 1
+          # Verify the same added cleanup patch and prior changes survive reverse application.
+          git merge-file -p "$tmp/combined" "$tmp/new" "$tmp/base" > "$tmp/reverse"
+          cmp "$tmp/reverse" "$tmp/previous"
+          echo 'Clean app merge; removing exact #12 changes reproduces previous seven-draft app byte-for-byte.'
+          test "$(git show 4f8f2a4e98cd231ce045be5671245cd93423e0d1:.github/workflows/ci.yml | grep '^[[:space:]]*[- ]*run: node --test' | sed 's/ tests\/capture-cleanup.test.cjs//')" = "$(git show 7d759fe1eae100ccdb5de0eea82438c941b26582:.github/workflows/ci.yml | grep '^[[:space:]]*[- ]*run: node --test')"
+          test "$(git show HEAD:.github/workflows/ci.yml | grep '^[[:space:]]*[- ]*run: node --test' | sed 's/ tests\/capture-cleanup.test.cjs//')" = "$(git show 63f18ae3c0924ab3e5abb4378a01139f49cd6203:.github/workflows/ci.yml | grep '^[[:space:]]*[- ]*run: node --test')"
+          test "$(git show 4f8f2a4e98cd231ce045be5671245cd93423e0d1:.github/workflows/windows.yml | grep '^[[:space:]]*[- ]*run: node --test' | sed 's/ tests\/capture-cleanup.test.cjs//')" = "$(git show 7d759fe1eae100ccdb5de0eea82438c941b26582:.github/workflows/windows.yml | grep '^[[:space:]]*[- ]*run: node --test')"
+          test "$(git show HEAD:.github/workflows/windows.yml | grep '^[[:space:]]*[- ]*run: node --test' | sed 's/ tests\/capture-cleanup.test.cjs//')" = "$(git show 63f18ae3c0924ab3e5abb4378a01139f49cd6203:.github/workflows/windows.yml | grep '^[[:space:]]*[- ]*run: node --test')"
+          echo 'Both workflows retain every previous suite and add only exact #12 cleanup test registration.'
+          rm -rf "$tmp"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -26,7 +64,7 @@ jobs:
       - name: Protocol, scheduling and recovery tests
         run: python -m pytest -q
       - name: Audio buffer and worklet tests
-        run: node --test tests/audio-buffer.test.cjs tests/local-connection.test.cjs tests/relay-config.test.cjs tests/relay-publisher.test.cjs tests/private-relay-rate.test.cjs tests/wake-lock.test.cjs tests/capture-lifecycle.test.cjs
+        run: node --test tests/audio-buffer.test.cjs tests/local-connection.test.cjs tests/relay-config.test.cjs tests/relay-publisher.test.cjs tests/private-relay-rate.test.cjs tests/wake-lock.test.cjs tests/capture-lifecycle.test.cjs tests/capture-cleanup.test.cjs
       - name: Documentation and source checks
         run: python scripts/check_release.py
       - name: Browser discard and admission recovery
