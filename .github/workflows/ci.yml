@@ -1,11 +1,11 @@
-name: Verify retiring capture cleanup
+name: Verify navigation warning while stopping
 on:
   push:
     branches: [dot/verify-caption-cleanup-retry]
 permissions:
   contents: read
 jobs:
-  cleanup:
+  warning:
     strategy:
       fail-fast: false
       matrix:
@@ -13,6 +13,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -20,34 +23,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git init -q
-          git remote add origin https://github.com/steveseguin/caption-local.git
-          git config remote.origin.promisor true
-          git config remote.origin.partialclonefilter blob:none
-          git fetch --no-tags --depth=1 --filter=blob:none origin 7d759fe1eae100ccdb5de0eea82438c941b26582 4f8f2a4e98cd231ce045be5671245cd93423e0d1 bbc7da44079c3b34c71ed5b2270a180a2c0d2344 82de1dd38d6bb9502066d756cfca65bfdefdbb08
-          mkdir -p static tests
-          git cat-file blob "7d759fe1eae100ccdb5de0eea82438c941b26582:static/app.js" > static/app.js
-          git cat-file blob "7d759fe1eae100ccdb5de0eea82438c941b26582:static/app.js" > base.js
-          git cat-file blob "7d759fe1eae100ccdb5de0eea82438c941b26582:static/audio-buffer.js" > static/audio-buffer.js
-          git cat-file blob "7d759fe1eae100ccdb5de0eea82438c941b26582:static/local-connection.js" > static/local-connection.js
-          git cat-file blob "4f8f2a4e98cd231ce045be5671245cd93423e0d1:tests/capture-cleanup.test.cjs" > tests/capture-cleanup.test.cjs
-          if node --test tests/capture-cleanup.test.cjs > before.log 2>&1; then cat before.log; exit 1; fi
+          git fetch --depth=1 origin 7d759fe1eae100ccdb5de0eea82438c941b26582
+          git show 7d759fe1eae100ccdb5de0eea82438c941b26582:static/audio-buffer.js > static/audio-buffer.js
+          cp static/app.js candidate-app.js
+          git show 7d759fe1eae100ccdb5de0eea82438c941b26582:static/app.js > static/app.js
+          if node --test tests/capture-unload.test.cjs > before.log 2>&1; then
+            cat before.log
+            echo "Unexpected baseline pass"; exit 1
+          fi
           cat before.log
-          grep -F "not ok 1 - discard retries a busy retiring session" before.log
-          grep -F "not ok 2 - persistent busy response" before.log
-          git cat-file blob "4f8f2a4e98cd231ce045be5671245cd93423e0d1:static/app.js" > static/app.js
+          grep -q 'Stop must not clear navigation warning before final worklet flush' before.log
+          cp candidate-app.js static/app.js
           node --check static/app.js
-          node --test tests/capture-cleanup.test.cjs
-      - name: Compose existing lifecycle and readiness drafts and test exact source
-        shell: bash
-        run: |
-          set -euo pipefail
-          git cat-file blob "bbc7da44079c3b34c71ed5b2270a180a2c0d2344:static/app.js" > lifecycle.js
-          git cat-file blob "82de1dd38d6bb9502066d756cfca65bfdefdbb08:static/app.js" > readiness.js
-          git merge-file -p static/app.js base.js lifecycle.js > combined10.js || { cat combined10.js; exit 1; }
-          git merge-file -p combined10.js base.js readiness.js > combined11.js || { cat combined11.js; exit 1; }
-          cp combined11.js static/app.js
-          git cat-file blob "bbc7da44079c3b34c71ed5b2270a180a2c0d2344:tests/capture-lifecycle.test.cjs" > tests/capture-lifecycle.test.cjs
-          git cat-file blob "82de1dd38d6bb9502066d756cfca65bfdefdbb08:tests/local-connection.test.cjs" > tests/local-connection.test.cjs
-          node --check static/app.js
-          node --test tests/capture-cleanup.test.cjs tests/capture-lifecycle.test.cjs tests/local-connection.test.cjs
+          node --test tests/capture-unload.test.cjs
