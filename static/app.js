@@ -9,7 +9,7 @@ if ($('relayAddress') && window.CaptionRelay) {
   if (relayParams.has('output')) $('reviewRoom').value = relayParams.get('output');
   if (captureAssetBase.pathname !== '/static/') $('captionSite').value = new URL('.', location.href).href;
 }
-let serviceToken = '', serviceRevision = 0;
+let serviceToken = '';
 function serviceFetch(path, options = {}) {
   if (window.captionLocalConnection) return window.captionLocalConnection.fetch(path, options);
   const headers = new Headers(options.headers || {});
@@ -17,7 +17,8 @@ function serviceFetch(path, options = {}) {
   return fetch(path, {...options, headers});
 }
 $('auth').onsubmit = event => {
-  event.preventDefault(); serviceToken = $('accessToken').value.trim(); serviceRevision++;
+  serviceRevision++;
+  event.preventDefault(); serviceToken = $('accessToken').value.trim();
   $('accessToken').value = ''; health();
 };
 let stream, context, node, source, publisher, wakeLock;
@@ -26,6 +27,7 @@ let ready = false, supportedModes = [], multilingual = false, buffer = new Captu
 let pending = null, transcript = [], stopPromise = null, stopAck = null;
 let counter = Date.now(), activeLanguage = 'en', activeMode = 'transcribe', activeRelayOutput = 'transcript';
 let currentRequestStarted = 0, availableLanguages = "";
+let serviceRevision = 0;
 function fail(message) { $('error').textContent = message; }
 function controls() {
   const busy = running || starting || stopping || processing || failed;
