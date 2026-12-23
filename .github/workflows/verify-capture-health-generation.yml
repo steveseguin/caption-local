@@ -1,0 +1,52 @@
+name: Verify capture health lifecycle
+on:
+  push:
+    branches:
+      - dot/verify-capture-health-generation
+permissions:
+  contents: read
+jobs:
+  exact-cpu:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Test exact source revisions and disposable combination
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=7d759fe1eae100ccdb5de0eea82438c941b26582
+          CAND=82de1dd38d6bb9502066d756cfca65bfdefdbb08
+          LIFE=bbc7da44079c3b34c71ed5b2270a180a2c0d2344
+          git init
+          git remote add origin https://github.com/steveseguin/caption-local.git
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git fetch --no-tags --depth=1 --filter=blob:none origin "$BASE" "$CAND" "$LIFE"
+          mkdir -p tests static
+          git cat-file blob "$BASE:static/local-connection.js" > static/local-connection.js
+          git cat-file blob "$CAND:tests/local-connection.test.cjs" > tests/local-connection.test.cjs
+          git cat-file blob "$BASE:static/app.js" > static/app.js
+          node --version
+          if node --test tests/local-connection.test.cjs > stock.log 2>&1; then
+            cat stock.log
+            echo "Original code unexpectedly passed"
+            exit 1
+          fi
+          cat stock.log
+          grep -q 'not ok.*old 401 cannot undo' stock.log
+          grep -q 'not ok.*old success cannot authorize' stock.log
+          grep -q 'not ok.*old network failure' stock.log
+          grep -q 'not ok.*slow success body' stock.log
+          cp static/app.js stock-app.js
+          git cat-file blob "$CAND:static/app.js" > static/app.js
+          node --check static/app.js
+          node --test tests/local-connection.test.cjs
+          git cat-file blob "$LIFE:static/app.js" > lifecycle-app.js
+          git cat-file blob "$LIFE:tests/capture-lifecycle.test.cjs" > tests/capture-lifecycle.test.cjs
+          git merge-file -p static/app.js stock-app.js lifecycle-app.js > composed-app.js
+          cp composed-app.js static/app.js
+          node --check static/app.js
+          node --test tests/local-connection.test.cjs tests/capture-lifecycle.test.cjs
