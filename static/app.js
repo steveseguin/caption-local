@@ -1,5 +1,5 @@
 'use strict';
-const streamId = crypto.randomUUID();
+let streamId = crypto.randomUUID();
 const $ = id => document.getElementById(id);
 const captureAssetBase = new URL('.', document.currentScript.src);
 if ($('relayAddress') && window.CaptionRelay) {
@@ -9,7 +9,7 @@ if ($('relayAddress') && window.CaptionRelay) {
   if (relayParams.has('output')) $('reviewRoom').value = relayParams.get('output');
   if (captureAssetBase.pathname !== '/static/') $('captionSite').value = new URL('.', location.href).href;
 }
-let serviceToken = '';
+let serviceToken = '', serviceRevision = 0;
 function serviceFetch(path, options = {}) {
   if (window.captionLocalConnection) return window.captionLocalConnection.fetch(path, options);
   const headers = new Headers(options.headers || {});
@@ -17,7 +17,7 @@ function serviceFetch(path, options = {}) {
   return fetch(path, {...options, headers});
 }
 $('auth').onsubmit = event => {
-  event.preventDefault(); serviceToken = $('accessToken').value.trim();
+  event.preventDefault(); serviceToken = $('accessToken').value.trim(); serviceRevision++;
   $('accessToken').value = ''; health();
 };
 let stream, context, node, source, publisher, wakeLock;
@@ -136,6 +136,31 @@ function renderResult(result) {
   if (outgoing && publisher && $('share').checked) publisher.publish({msg:true, final:outgoing,
     id:++counter, ln:activeRelayOutput === 'translation' ? 'en' : result.language});
 }
+async function closeCaptureStream() {
+  // The retiring stream may still be busy on the service after an HTTP timeout.
+  // Keep its identity and selected connection fixed for every bounded retry.
+  const retiringId = streamId, connection = window.captionLocalConnection;
+  const revision = connection?.revision, tokenRevision = serviceRevision;
+  const isCurrent = () => streamId === retiringId && connection === window.captionLocalConnection &&
+    (connection ? connection.connected && connection.revision === revision : serviceRevision === tokenRevision);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!isCurrent()) return;
+    try {
+      const response = await serviceFetch(`/streams/${retiringId}`, {method:'DELETE', headers:{'X-Caption-Local':'1'},
+        signal:AbortSignal.timeout(3000)});
+      if (!isCurrent()) return;
+      if (response.ok) return;
+      // The documented busy-stream response is transient; never retry auth or other denials.
+      if (response.status !== 409 || attempt === 2) break;
+      await delay(500 * 2**attempt);
+    } catch (_) { break; }
+  }
+  if (isCurrent()) {
+    const warning = 'Could not confirm service session cleanup. Local audio is no longer pending; any retained session expires after 120 seconds idle on the service.';
+    const previous = $('error').textContent || '';
+    if (!previous.includes(warning)) fail(previous ? previous + ' ' + warning : warning);
+  }
+}
 async function drain() {
   if (processing || failed || stopping || starting) return;
   processing = true; controls();
@@ -164,8 +189,7 @@ async function drain() {
     await stop();
   } finally {
     if (!running && !stopping && !failed && !pending) {
-      await serviceFetch(`/streams/${streamId}`, {method:'DELETE', headers:{'X-Caption-Local':'1'},
-        signal:AbortSignal.timeout(3000)}).catch(() => {});
+      await closeCaptureStream();
     }
     processing = false; currentRequestStarted = 0; controls();
   }
@@ -209,6 +233,8 @@ $('discard').onclick = async () => {
 $('start').onclick = async () => {
   if (starting || running || processing || failed) return;
   starting = true; controls(); fail('');
+  // A late DELETE for a retired capture must not close a later capture's session.
+  streamId = crypto.randomUUID();
   activeLanguage = $('language').value.trim().toLowerCase() || 'en';
   activeMode = $('mode').value; activeRelayOutput = $('relayOutput').value;
   buffer = new CaptureBuffer(Number($('sensitivity').value), Number($('captionInterval').value)); pending = null;
