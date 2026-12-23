@@ -10,6 +10,7 @@ if ($('relayAddress') && window.CaptionRelay) {
   if (captureAssetBase.pathname !== '/static/') $('captionSite').value = new URL('.', location.href).href;
 }
 let serviceToken = '';
+let healthSerial = 0, healthPending = false;
 function serviceFetch(path, options = {}) {
   if (window.captionLocalConnection) return window.captionLocalConnection.fetch(path, options);
   const headers = new Headers(options.headers || {});
@@ -18,9 +19,10 @@ function serviceFetch(path, options = {}) {
 }
 $('auth').onsubmit = event => {
   event.preventDefault(); serviceToken = $('accessToken').value.trim();
-  $('accessToken').value = ''; health();
+  $('accessToken').value = ''; ready = false; controls(); health();
 };
 let stream, context, node, source, publisher, wakeLock;
+let captureSerial = 0;
 let running = false, starting = false, stopping = false, processing = false, failed = false;
 let ready = false, supportedModes = [], multilingual = false, buffer = new CaptureBuffer();
 let pending = null, transcript = [], stopPromise = null, stopAck = null;
@@ -49,12 +51,20 @@ async function devices() {
   list.filter(d => d.kind === 'audioinput').forEach((d, i) => $('microphone').add(new Option(d.label || `Microphone ${i+1}`, d.deviceId)));
   if ([...$('microphone').options].some(o => o.value === selected)) $('microphone').value = selected;
 }
+let relaySetupError = null;
+function relaySetupFailed(message) {
+  publisher?.disconnect(); publisher = null;
+  $('share').checked = false; $('editorLink').hidden = true;
+  $('relay').textContent = 'Sharing off'; relaySetupError = message; fail(message); controls();
+}
 function configureRelay() {
+  if (relaySetupError !== null && $('error').textContent === relaySetupError) fail('');
+  relaySetupError = null;
   publisher?.disconnect(); publisher = null; $('editorLink').hidden = true;
   if (!$('share').checked) { $('relay').textContent = 'Sharing off'; controls(); return; }
   const room = $('room').value.trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(room)) {
-    $('share').checked = false; fail('Enter the editor source room before enabling sharing.'); return;
+    relaySetupFailed('Enter the editor source room before enabling sharing.'); return;
   }
   let destination;
   try {
@@ -79,10 +89,10 @@ function configureRelay() {
     onError: message => fail('Caption relay: ' + message),
     onStats: stats => { $('relay').textContent = `Relay: ${stats.state}; queued ${stats.queueLength}; dropped ${stats.droppedCount}`; }
     });
+    publisher.connect();
   } catch (error) {
-    $('share').checked = false; $('relay').textContent = 'Sharing off'; fail(error.message); controls(); return;
+    relaySetupFailed(error.message); return;
   }
-  publisher.connect();
   const direct = $('relayTarget')?.value === 'overlay';
   $('editorLink').href = destination;
   $('editorLink').textContent = direct ? 'Open direct caption overlay' : 'Open caption editor';
@@ -186,6 +196,11 @@ async function stop() {
         });
       }
     } finally {
+      // The worklet has acknowledged its final frame (or timed out). Old
+      // queued messages and device events must not affect a later capture.
+      captureSerial++;
+      if (node) node.port.onmessage = null;
+      if (context) context.onstatechange = null;
       stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
       source?.disconnect(); node?.disconnect();
       if (context && context.state !== 'closed') await context.close().catch(() => {});
@@ -207,7 +222,8 @@ $('discard').onclick = async () => {
   if (!failed) $('status').textContent = 'Stopped · pending audio discarded';
 };
 $('start').onclick = async () => {
-  if (starting || running || processing || failed) return;
+  if (starting || running || stopping || stopPromise || processing || failed) return;
+  const serial = ++captureSerial;
   starting = true; controls(); fail('');
   activeLanguage = $('language').value.trim().toLowerCase() || 'en';
   activeMode = $('mode').value; activeRelayOutput = $('relayOutput').value;
@@ -225,15 +241,31 @@ $('start').onclick = async () => {
     if (context.sampleRate !== 16000) throw new Error('This browser cannot capture at 16 kHz. Try Chrome or Edge.');
     await context.audioWorklet.addModule(new URL('pcm-worklet.js', captureAssetBase));
     source = context.createMediaStreamSource(stream);
-    node = new AudioWorkletNode(context, 'pcm');
-    node.port.onmessage = event => { if (event.data === 'stopped') stopAck?.(); else frame(event.data); };
+    // channelCount on getUserMedia is a preference; stereo devices may ignore it.
+    node = new AudioWorkletNode(context, 'pcm', {
+      channelCount:1, channelCountMode:'explicit', channelInterpretation:'speakers'
+    });
+    node.port.onmessage = event => {
+      if (serial !== captureSerial) return;
+      if (event.data === 'stopped') stopAck?.(); else frame(event.data);
+    };
     source.connect(node); node.connect(context.destination);
     running = true; starting = false; controls(); $('status').textContent = 'Listening';
-    stream.getTracks().forEach(track => { track.onended = () => { fail('Microphone disconnected. Finishing captured speech.'); stop(); }; });
+    stream.getTracks().forEach(track => { track.onended = () => {
+      if (serial !== captureSerial || !running) return;
+      fail('Microphone disconnected. Finishing captured speech.'); stop();
+    }; });
     context.onstatechange = () => {
-      if (running && context?.state === 'suspended') { fail('Audio capture was suspended by the browser. Finishing captured speech.'); stop(); }
+      if (serial === captureSerial && running && context?.state === 'suspended') { fail('Audio capture was suspended by the browser. Finishing captured speech.'); stop(); }
     };
-    if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen').catch(() => null);
+    if (navigator.wakeLock) {
+      const captureContext = context;
+      const lock = await navigator.wakeLock.request('screen').catch(() => null);
+      // Stop and another Start can both finish while this request is pending.
+      // Never let an old capture overwrite or retain the current screen lock.
+      if (running && context === captureContext) wakeLock = lock;
+      else if (lock) await lock.release().catch(() => {});
+    }
   } catch (error) { fail(error.message); starting = false; await stop(); controls(); }
 };
 $('download').onclick = () => {
@@ -255,20 +287,26 @@ function updateOutputChoice() {
 }
 $('mode').onchange = updateOutputChoice; updateOutputChoice(); controls();
 async function health() {
-  if (window.captionLocalConnection && !window.captionLocalConnection.connected) return;
-  const revision = window.captionLocalConnection?.revision;
+  const serial = ++healthSerial;
+  const connection = window.captionLocalConnection;
+  healthPending = false;
+  if (connection && !connection.connected) return;
+  const revision = connection?.revision;
+  const isCurrent = () => serial === healthSerial && connection === window.captionLocalConnection &&
+    (!connection || (connection.connected && revision === connection.revision));
+  healthPending = true;
   try {
     const response = await serviceFetch('/health', {signal:AbortSignal.timeout(5000)});
-    if (revision !== window.captionLocalConnection?.revision) return;
+    if (!isCurrent()) return;
     if (response.status === 401) {
       ready = false; $('auth').hidden = !!window.captionLocalConnection;
       $('capabilities').textContent = 'Enter the service access token to connect.';
       controls(); return;
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    $('auth').hidden = true;
     const info = await response.json();
-    if (revision !== window.captionLocalConnection?.revision) return;
+    if (!isCurrent()) return;
+    $('auth').hidden = true;
     ready = info.ready && !!navigator.mediaDevices;
     supportedModes = info.modes; multilingual = info.multilingual;
     const languages = info.languages || ['en'];
@@ -284,8 +322,10 @@ async function health() {
     for (const option of $('mode').options) option.disabled = !supportedModes.includes(option.value);
     $('capabilities').textContent = `${info.multilingual ? 'Multilingual transcription and English translation' : 'English transcription'} · ${info.model || 'Whisper'} · ${info.device} / ${info.compute_type} · ${info.running || 0} processing, ${info.pending || 0} waiting · v${info.version}`;
   } catch (_) {
-    if (revision !== window.captionLocalConnection?.revision) return;
+    if (!isCurrent()) return;
     ready = false; $('capabilities').textContent = 'Service unavailable. Checking again…';
+  } finally {
+    if (serial === healthSerial) healthPending = false;
   }
   controls();
 }
@@ -293,4 +333,7 @@ if (navigator.mediaDevices) {
   devices().catch(error => fail(error.message));
   navigator.mediaDevices.addEventListener('devicechange', () => { if (!running) devices().catch(() => {}); });
 } else fail('Microphone capture requires localhost or HTTPS. Use the SSH tunnel described in the deployment guide.');
-health(); setInterval(health, 10000);
+health(); setInterval(() => {
+  // Do not supersede the explicit hosted connection check that its form awaits.
+  if (!healthPending && !window.captionLocalConnection?.checking) health();
+}, 10000);
