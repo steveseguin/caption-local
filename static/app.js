@@ -242,7 +242,8 @@ $('download').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 window.addEventListener('beforeunload', event => {
-  if (running || processing || failed || (publisher?.getSnapshot().queueLength || 0)) {
+  // Stop still owns buffered audio and may be waiting for the final worklet frame.
+  if (running || stopping || processing || failed || (publisher?.getSnapshot().queueLength || 0)) {
     event.preventDefault(); event.returnValue = '';
   }
 });
