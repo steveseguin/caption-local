@@ -93,6 +93,50 @@ the Docker image, and run the smoke test. Keep model volumes/caches. Roll back b
 restoring the previous archive/image and its matching requirements. Do not run
 `docker compose down -v` unless model deletion is intended.
 
+### Keep the Docker model cache across release folders
+
+Compose normally derives its project name from the folder containing `compose.yaml`.
+Caption Local's `models` volume is scoped to that project. Extracting a new release
+into a differently named folder can therefore select an empty cache, even though
+the old volume still exists. An offline model startup can fail in this case.
+
+Before replacing the files, note the existing project name locally:
+
+```sh
+docker compose ls --all
+docker volume ls --filter label=com.docker.compose.volume=models
+```
+
+If the old containers were removed, inspect the retained models volume with
+`docker volume inspect VOLUME_NAME` (replace the placeholder with the actual volume
+name) and read its `com.docker.compose.project` label. Confirm which installation
+owns that volume if several projects are present; do not choose one by guesswork.
+
+Keep using that project name even in a new release folder. For example, **replace
+`original-project` with the existing name** in each command:
+
+```sh
+# In the old release folder, after stopping capture and saving transcripts:
+docker compose -p original-project down
+# In the new release folder, after preserving the previous local configuration:
+docker compose -p original-project up --build -d
+docker compose -p original-project ps
+```
+
+Preserve the needed settings from the old `.env` privately; it may contain the
+service access token. Keep the same override files and parameters (such as
+`-f compose.yaml -f compose.gpu.yaml`) if previously used. Rebuild while online,
+or prepare the required image before going offline and use `up -d --no-build`
+with that image available. Reusing the project name
+preserves the existing cache, not models that were never downloaded.
+
+For rollback, stop the new service with the same `-p original-project down`, return
+to the previous release folder, and start its matching image/configuration using
+the same `-p original-project`. Use that name for subsequent `ps`, logs, stops and
+starts as well. Do not delete or rename the retained volume. See Docker's
+[project-name rules](https://docs.docker.com/compose/how-tos/project-name/) and
+[named volumes](https://docs.docker.com/reference/compose-file/volumes/).
+
 ## Privacy and scope
 
 Audio buffers and the bounded retry cache are in process memory. Logs contain

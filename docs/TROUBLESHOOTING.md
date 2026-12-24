@@ -17,6 +17,7 @@ workers, running/queued requests and failures.
 | Installation was interrupted | Run `python3 deploy.py setup` again. On Windows use `py -3.12`. Existing environments are not automatically repaired by normal startup. |
 | Page unavailable during startup | Wait for model download and warmup. Check the terminal/logs for a real error before restarting. A first download may take several minutes. |
 | Offline startup fails | Cache the selected model online first. Native: `python3 deploy.py download --model small`. Docker uses a separate named-volume cache: first run with `CAPTION_OFFLINE=0`, then enable offline mode. |
+| Docker model cache seems missing after an upgrade | A new release folder can select a different Compose project volume. Identify and reuse the original project name instead of deleting volumes or downloading again. See [Docker cache recovery](../OPERATIONS.md#keep-the-docker-model-cache-across-release-folders). |
 | Port already in use | Stop the other Caption Local instance or set `--port 8770` for native / `CAPTION_PORT=8770` in Docker's `.env`. Open the matching browser port. |
 | Microphone is unavailable | Allow browser microphone permission and select the correct device. Open localhost directly or through SSH; a remote plain-HTTP IP address is not a secure microphone context. |
 | Page requests a service access token / API returns 401 | Ask the service operator for the configured local token. It is not an OpenAI, Google or Gemini key. The browser forgets it on reload; enter it again. |

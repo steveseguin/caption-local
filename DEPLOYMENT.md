@@ -82,8 +82,10 @@ docker compose down
 ```
 
 Models persist in a named volume. `down -v` deletes them; do not use it for routine
-stops. The container runs as UID 10001. No microphone passthrough is needed: your
-browser sends audio to the service. Only the host's loopback port is published.
+stops. If you upgrade in a new folder, keep the original Compose project name
+as described in [Docker cache recovery](OPERATIONS.md#keep-the-docker-model-cache-across-release-folders).
+The container runs as UID 10001. No microphone passthrough is needed: your browser
+sends audio to the service. Only the host's loopback port is published.
 
 Copy `.env.example` to `.env` to set `CAPTION_MODEL`, `CAPTION_THREADS`,
 `CAPTION_PORT`, or `CAPTION_OFFLINE`. After the selected model has downloaded,
