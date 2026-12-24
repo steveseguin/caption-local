@@ -186,8 +186,10 @@
         enqueue(payload);
         return false;
       }
-      if (privateRelay && (queue.length || socket.bufferedAmount + JSON.stringify(payload).length * 3 > 65536)) {
-        enqueue(payload); return false;
+      if (queue.length || (privateRelay && socket.bufferedAmount + JSON.stringify(payload).length * 3 > 65536)) {
+        enqueue(payload);
+        if (!privateRelay) flushQueue();
+        return false;
       }
 
       try {
@@ -212,7 +214,7 @@
         return;
       }
 
-      while (queue.length > 0) {
+      while (queue.length > 0 && socket && socket.readyState === WebSocket.OPEN && joined) {
         var item = queue[0];
         if (privateRelay && socket.bufferedAmount + JSON.stringify(item).length * 3 > 65536) break;
         try {
@@ -221,6 +223,7 @@
           lastFlushAt = now();
         } catch (err) {
           emitError(err);
+          try { socket.close(); } catch (e) { /* ignore close error */ }
           break;
         }
       }
@@ -261,7 +264,13 @@
           joinPayload = { join: room };
         }
         if (joinPayload) {
-          socket.send(JSON.stringify(joinPayload));
+          try {
+            socket.send(JSON.stringify(joinPayload));
+          } catch (err) {
+            emitError(err);
+            try { socket.close(); } catch (e) { /* ignore close error */ }
+            return;
+          }
         }
         if (privateRelay) joinTimer = setTimeout(function () {
           if (!joined && socket) { emitError('Private relay authorization timed out.'); socket.close(); }
