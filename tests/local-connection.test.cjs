@@ -1,3 +1,4 @@
+require('./capture-mode.test.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {LocalConnection} = require('../static/local-connection.js');

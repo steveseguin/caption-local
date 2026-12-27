@@ -35,7 +35,11 @@ function controls() {
   for (const id of ['language', 'microphone', 'room', 'mode', 'relayOutput', 'sensitivity', 'captionInterval']) $(id).disabled = busy;
   // Operators may always turn sharing off. Turning it back on requires a stopped session.
   $('share').disabled = busy && !$('share').checked;
-  $('start').disabled = busy || !ready;
+  const unavailableMode = ready && !supportedModes.includes($('mode').value);
+  $('start').disabled = busy || !ready || unavailableMode;
+  const modeMessage = 'Select an output mode supported by the connected model before starting capture.';
+  if (!busy && unavailableMode && !$('error').textContent) fail(modeMessage);
+  else if ((!unavailableMode || busy) && $('error').textContent === modeMessage) fail('');
   $('stop').disabled = !running || stopping;
   $('retry').hidden = !failed;
   $('discard').hidden = !failed;
@@ -248,6 +252,7 @@ window.addEventListener('beforeunload', event => {
 });
 window.addEventListener('pagehide', () => { stream?.getTracks().forEach(t => t.stop()); publisher?.disconnect(); });
 function updateOutputChoice() {
+  controls();
   const mode = $('mode').value;
   for (const option of $('relayOutput').options) option.disabled =
     (mode === 'translate' && option.value === 'transcript') || (mode === 'transcribe' && option.value === 'translation');
