@@ -31,6 +31,9 @@ def _write_mp4(path, signals):
             stream = out.add_stream("aac", rate=rate)
             stream.layout = "mono"
             stream.metadata["language"] = ("eng", "fra")[i]
+            # FFmpeg's MP4 muxer writes track title as trak/udta/name,
+            # the same label representation used by Desktop Studio exports.
+            stream.metadata["title"] = ("Program", "Voice 2")[i]
             streams.append(stream)
         frame = av.VideoFrame.from_ndarray(np.zeros((16, 16, 3), dtype=np.uint8), format="rgb24")
         frame.pts = 0
@@ -95,9 +98,10 @@ def test_list_without_model_or_inference(mp4, monkeypatch, capsys):
     rows = [json.loads(line) for line in result.out.splitlines()]
     assert [row["audio_track"] for row in rows] == [0, 1]
     assert [row["channels"] for row in rows] == [1, 1]
+    assert [row["name"] for row in rows] == ["Program", "Voice 2"]
     with av.open(str(mp4)) as source:
         for row, stream in zip(rows, source.streams.audio):
-            for label in ("title", "handler_name", "language"):
+            for label in ("title", "name", "handler_name", "language"):
                 if stream.metadata.get(label):
                     assert row[label] == stream.metadata[label]
     assert not result.err
