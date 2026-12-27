@@ -35,9 +35,24 @@ the model, not to transcribe.
 
 In Windows PowerShell, use `& .\.venv\Scripts\python.exe` in place of `.venv/bin/python`.
 Use `--language en` to skip automatic language detection for English. Without output
-redirection, text is printed in your terminal. It uses the first audio track of an
-MP4 or WAV and rejects more than 15 minutes of decoded audio. Use only local files
+redirection, text is printed in your terminal. By default it uses audio track 0 (the first audio track) of an
+MP4 or WAV and rejects more than 15 minutes of decoded audio on the selected track. Use only local files
 you trust. This is a transcript, not timed subtitles or a new live caption source.
+
+For an MP4 with separate recording tracks (for example, a Program mix plus
+isolated source tracks exported from Desktop Studio), list the available tracks
+without loading a model, then select one:
+
+```sh
+.venv/bin/python scripts/transcribe_file.py "clip.mp4" --list-audio-tracks
+.venv/bin/python scripts/transcribe_file.py "clip.mp4" --audio-track 1 --model "/path/to/model/snapshot" > transcript.txt
+```
+
+Track numbers are **zero-based audio ordinals**, like FFmpeg's `0:a:N`, not
+absolute container stream indices. Track 1 is the second audio track. Listing
+prints one JSON object per audio track, with channel count and container labels
+when available. Labels are not speaker identification. The command transcribes
+only the chosen track and never mixes tracks or silently falls back.
 
 ## What to expect
 
