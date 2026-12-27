@@ -89,9 +89,22 @@ function configureRelay() {
   $('editorLink').hidden = false;
   controls();
 }
-$('share').onchange = configureRelay;
-$('room').onchange = () => { if ($('share').checked) configureRelay(); };
-if ($('relayTarget')) $('relayTarget').onchange = () => { if ($('share').checked) configureRelay(); };
+function replaceRelayDestination() {
+  // Disconnect immediately (especially when sharing is switched off). The old
+  // publisher's queued captions must never be forwarded to a new destination.
+  const queued = publisher?.getSnapshot?.()?.queueLength || 0;
+  try {
+    configureRelay();
+  } finally {
+    if (queued && $('relayDiscardNotice')) {
+      const count = queued === 1 ? '1 queued caption' : `${queued} queued captions`;
+      $('relayDiscardNotice').textContent = `Discarded ${count} from the previous relay. They will not be retried. Your local transcript remains available.`;
+    }
+  }
+}
+$('share').onchange = replaceRelayDestination;
+$('room').onchange = () => { if ($('share').checked) replaceRelayDestination(); };
+if ($('relayTarget')) $('relayTarget').onchange = () => { if ($('share').checked) replaceRelayDestination(); };
 function frame(audio) {
   if (!running && !stopping) return;
   $('meter').value = buffer.append(audio);
