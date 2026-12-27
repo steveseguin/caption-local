@@ -42,9 +42,12 @@ function controls() {
   $('retry').disabled = processing || stopping;
   $('discard').disabled = processing || stopping;
 }
+let deviceRefresh = 0;
 async function devices() {
-  const selected = $('microphone').value;
+  const refresh = ++deviceRefresh;
   const list = await navigator.mediaDevices.enumerateDevices();
+  if (refresh !== deviceRefresh) return;
+  const selected = $('microphone').value;
   $('microphone').replaceChildren(new Option('System default', ''));
   list.filter(d => d.kind === 'audioinput').forEach((d, i) => $('microphone').add(new Option(d.label || `Microphone ${i+1}`, d.deviceId)));
   if ([...$('microphone').options].some(o => o.value === selected)) $('microphone').value = selected;
