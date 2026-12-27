@@ -50,6 +50,7 @@ $('downloadDiagnostics').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 const settingIds = ['language', 'mode', 'captionInterval', 'sensitivity', 'relayOutput'];
+let settingsLoadRevision = 0;
 $('saveSettings').onclick = () => {
   if (!connection.connected || !ready) { fail('Connect successfully before saving settings.'); return; }
   const settings = {schema: 1, endpoint: connection.endpoint};
@@ -59,12 +60,13 @@ $('saveSettings').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 $('loadSettings').onchange = async () => {
+  const revision = ++settingsLoadRevision;
   try {
     const file = $('loadSettings').files[0];
     if (!file || connection.busy || connection.checking) return;
     if (file.size > 4096) throw new Error('Settings file is too large.');
     const settings = JSON.parse(await file.text());
-    if (connection.busy || connection.checking) return;
+    if (revision !== settingsLoadRevision || connection.busy || connection.checking) return;
     if (settings.schema !== 1) throw new Error('Unsupported settings format.');
     for (const id of settingIds) {
       if (![...$(id).options].some(option => option.value === settings[id] && (id === 'relayOutput' || !option.disabled)))
@@ -74,6 +76,6 @@ $('loadSettings').onchange = async () => {
     if (settings.endpoint !== $('endpoint').value) throw new Error('Connect to the saved service address before loading these settings.');
     for (const id of settingIds) $(id).value = settings[id];
     updateOutputChoice(); fail('');
-  } catch (error) { fail(error.message); }
-  finally { $('loadSettings').value = ''; }
+  } catch (error) { if (revision === settingsLoadRevision) fail(error.message); }
+  finally { if (revision === settingsLoadRevision) $('loadSettings').value = ''; }
 };
