@@ -20,7 +20,7 @@ def audio_tracks(path):
         for ordinal, stream in enumerate(source.streams.audio):
             metadata = stream.metadata
             row = {"audio_track": ordinal, "channels": stream.codec_context.channels}
-            for name in ("title", "handler_name", "language"):
+            for name in ("title", "name", "handler_name", "language"):
                 if metadata.get(name):
                     row[name] = metadata[name]
             rows.append(row)
