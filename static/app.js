@@ -24,6 +24,7 @@ let stream, context, node, source, publisher, wakeLock;
 let running = false, starting = false, stopping = false, processing = false, failed = false;
 let ready = false, supportedModes = [], multilingual = false, buffer = new CaptureBuffer();
 let pending = null, transcript = [], stopPromise = null, stopAck = null;
+let downloadedTranscriptLength = 0;
 let counter = Date.now(), activeLanguage = 'en', activeMode = 'transcribe', activeRelayOutput = 'transcript';
 let currentRequestStarted = 0, availableLanguages = "";
 function fail(message) { $('error').textContent = message; }
@@ -237,13 +238,17 @@ $('start').onclick = async () => {
   } catch (error) { fail(error.message); starting = false; await stop(); controls(); }
 };
 $('download').onclick = () => {
+  const exportedLength = transcript.length;
   const url = URL.createObjectURL(new Blob([transcript.join('\n')], {type:'text/plain;charset=utf-8'}));
   const a = document.createElement('a'); a.href = url; a.download = `captions-${new Date().toISOString().slice(0,19).replaceAll(':','-')}.txt`; a.click();
+  downloadedTranscriptLength = exportedLength;
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 window.addEventListener('beforeunload', event => {
   // Stop still owns buffered audio and may be waiting for the final worklet frame.
-  if (running || stopping || processing || failed || (publisher?.getSnapshot().queueLength || 0)) {
+  // Download initiation covers only the captions included in that snapshot.
+  if (running || stopping || processing || failed || transcript.length > downloadedTranscriptLength ||
+      (publisher?.getSnapshot().queueLength || 0)) {
     event.preventDefault(); event.returnValue = '';
   }
 });

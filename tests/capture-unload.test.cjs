@@ -84,11 +84,19 @@ async function harness() {
       }
     }
   };
+  let downloadedText = null, downloadFails = false;
+  const downloadURL = class extends URL {
+    static createObjectURL(blob) { downloadedText = blob.parts.join(''); return 'blob:synthetic'; }
+    static revokeObjectURL() {}
+  };
+  class DownloadBlob { constructor(parts) { this.parts = parts; } }
   const document = {currentScript: {src: 'http://localhost/static/app.js'}, getElementById: element,
-    createElement: () => ({textContent: ''})};
-  vm.runInNewContext(source, {window, document, navigator, AudioContext, AudioWorkletNode,
-    CaptureBuffer, Option, crypto: {randomUUID}, URL, URLSearchParams, Intl, AbortSignal,
-    performance, setTimeout, clearTimeout, setInterval() {}, console}, {filename: 'app.js'});
+    createElement: tag => tag === 'a' ? {click() { if (downloadFails) throw new Error('download failed'); }} : {textContent: ''}};
+  const appContext = {window, document, navigator, AudioContext, AudioWorkletNode,
+    CaptureBuffer, Option, crypto: {randomUUID}, URL: downloadURL, Blob: DownloadBlob, URLSearchParams, Intl, AbortSignal,
+    performance, setTimeout, clearTimeout, setInterval() {}, console};
+  vm.createContext(appContext);
+  vm.runInContext(source, appContext, {filename: 'app.js'});
   await until(() => !element('start').disabled);
   function unload() {
     const event = {prevented: false, preventDefault() { this.prevented = true; }};
@@ -97,6 +105,9 @@ async function harness() {
     return event.prevented;
   }
   return {start: () => element('start').onclick(), stop: () => element('stop').onclick(),
+    download: () => element('download').onclick(), downloaded: () => downloadedText,
+    failDownload: () => { downloadFails = true; },
+    render: text => { appContext.syntheticText = text; vm.runInContext('renderResult({text: syntheticText, transcript: syntheticText})', appContext); },
     worklets, element, unload, submitted: () => submittedSeconds !== undefined,
     finish: () => deliverTranscript(), seconds: () => submittedSeconds, final: () => submittedFinal};
 }
@@ -121,7 +132,32 @@ test('navigation warning survives the final worklet flush and pending inference'
   assert.equal(h.seconds(), 0.11); // Includes the last worklet frame.
   assert.equal(h.final(), '1');
   assert.equal(h.element('captions').children[0].textContent, 'synthetic final');
-  assert.equal(h.unload(), false, 'completed capture must not warn');
+  assert.equal(h.unload(), true, 'completed capture with undownloaded captions must warn');
+  h.download();
+  assert.equal(h.downloaded(), 'synthetic final');
+  assert.equal(h.unload(), false, 'completed capture after download initiation must not warn');
   assert.equal(duringInference, true, 'pending inference must warn');
   assert.equal(beforeAck, true, 'Stop must not clear navigation warning before final worklet flush');
+});
+
+
+test('download initiation covers only the included transcript; later captions remain unsaved', async () => {
+  const h = await harness();
+  assert.equal(h.unload(), false, 'empty transcript does not warn');
+  h.render('first');
+  assert.equal(h.unload(), true, 'unsaved first caption warns');
+  h.download();
+  assert.equal(h.downloaded(), 'first');
+  assert.equal(h.unload(), false);
+  h.download();
+  assert.equal(h.unload(), false, 'repeating download does not dirty transcript');
+  h.render('second');
+  assert.equal(h.unload(), true, 'caption after download warns');
+  h.download();
+  assert.equal(h.downloaded(), 'first\nsecond');
+  assert.equal(h.unload(), false);
+  h.render('third');
+  h.failDownload();
+  assert.throws(() => h.download(), /download failed/);
+  assert.equal(h.unload(), true, 'failed download initiation must not clear warning');
 });
