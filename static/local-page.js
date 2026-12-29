@@ -73,7 +73,7 @@ $('loadSettings').onchange = async () => {
         throw new Error('Connect first to load settings compatible with this model.');
     }
     // Imports never change connection, microphone, token, room or sharing state.
-    if (settings.endpoint !== $('endpoint').value) throw new Error('Connect to the saved service address before loading these settings.');
+    if (!connection.connected || !ready || settings.endpoint !== connection.endpoint) throw new Error('Connect to the saved service address before loading these settings.');
     for (const id of settingIds) $(id).value = settings[id];
     updateOutputChoice(); fail('');
   } catch (error) { if (revision === settingsLoadRevision) fail(error.message); }
