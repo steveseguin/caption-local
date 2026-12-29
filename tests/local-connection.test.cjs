@@ -31,13 +31,14 @@ function settingsImportFixture() {
   }
   fields.endpoint = {value: 'http://fixture.invalid'};
   fields.loadSettings = {files: [], value: ''};
-  const connection = {busy: false, checking: false};
+  const connection = {busy: false, checking: false, connected: true, endpoint: fields.endpoint.value};
   const messages = [];
   let applied = 0;
-  vm.runInNewContext(source.slice(start, save) + source.slice(load), {
-    $: id => fields[id], connection, fail: message => messages.push(message),
+  const context = {
+    $: id => fields[id], connection, ready: true, fail: message => messages.push(message),
     updateOutputChoice: () => { applied++; }
-  });
+  };
+  vm.runInNewContext(source.slice(start, save) + source.slice(load), context);
   const select = (name, size = 100) => {
     let resolve, reject;
     const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -50,7 +51,7 @@ function settingsImportFixture() {
     schema: 1, endpoint: fields.endpoint.value, language, mode: 'transcribe',
     captionInterval: interval, sensitivity: '0.002', relayOutput: 'transcript', ...overrides
   });
-  return {fields, connection, messages, select, settings, applied: () => applied};
+  return {fields, connection, context, messages, select, settings, applied: () => applied};
 }
 
 test('newer settings import wins when the earlier read finishes last', async () => {
@@ -133,6 +134,29 @@ test('latest settings import still validates saved choices before applying any',
   assert.deepEqual(f.messages, ['Connect first to load settings compatible with this model.']);
   assert.equal(f.fields.language.value, 'en');
   assert.equal(f.applied(), 0);
+});
+
+test('settings import requires a successful connection to the saved service', async () => {
+  for (const state of ['not connected', 'not ready', 'typed endpoint instead of actual connection']) {
+    const f = settingsImportFixture();
+    if (state === 'not connected') { f.connection.connected = false; f.context.ready = false; }
+    if (state === 'not ready') f.context.ready = false;
+    if (state === 'typed endpoint instead of actual connection') f.fields.endpoint.value = 'http://different.invalid';
+    const one = f.select('settings.json');
+    one.resolve(f.settings('es', '9')); await one.pending;
+    assert.deepEqual(f.messages, ['Connect to the saved service address before loading these settings.']);
+    assert.equal(f.fields.language.value, 'en');
+    assert.equal(f.applied(), 0);
+  }
+});
+test('settings import uses the connected endpoint, not an unsubmitted address edit', async () => {
+  const f = settingsImportFixture();
+  f.fields.endpoint.value = 'http://different.invalid';
+  const one = f.select('settings.json');
+  one.resolve(f.settings('es', '9', {endpoint: f.connection.endpoint})); await one.pending;
+  assert.deepEqual(f.messages, ['']);
+  assert.equal(f.fields.language.value, 'es');
+  assert.equal(f.applied(), 1);
 });
 
 test('token is confined to selected service; diagnostics bounded and exclude content', async () => {
